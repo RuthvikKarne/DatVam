@@ -1,0 +1,5 @@
+{
+  "name": "Copy of Datvam AI",
+  "description": "An end-to-end AI data analyst that ingests datasets, performs statistical analysis, generates interactive visualizations, and provides strategic business insights using Gemini 3 Pro.",
+  "requestFramePermissions": []
+}
