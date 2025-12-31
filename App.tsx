@@ -29,7 +29,7 @@ const MarkdownText: React.FC<{ content: string }> = ({ content }) => {
         if (part.startsWith('###')) return <h3 key={i} className="text-lg font-black orbitron-heading mt-6 border-b border-slate-100 pb-2">{part.replace('###', '')}</h3>;
         if (part.startsWith('##')) return <h2 key={i} className="text-xl font-black orbitron-heading mt-8">{part.replace('##', '')}</h2>;
         if (part.startsWith('#')) return <h1 key={i} className="text-2xl font-black orbitron-heading mt-10">{part.replace('#', '')}</h1>;
-        if (part.startsWith('- ') || part.startsWith('* ')) return <li key={i} className="ml-4 list-disc text-slate-600">{part.substring(2)}</li>;
+        if (part.startsWith('- ') || part.startsWith('* ')) return <li key={i} className="ml-4 list-disc text-slate-600">{part.substring(2).trim()}</li>;
         if (part.trim() === '') return <div key={i} className="h-2" />;
         return <p key={i} className="text-slate-700">{part}</p>;
       })}
@@ -56,14 +56,19 @@ const ConnectionGate: React.FC<{ onConnected: () => void }> = ({ onConnected }) 
 
   useEffect(() => {
     const check = async () => {
-      if (process.env.API_KEY && process.env.API_KEY !== 'undefined') {
+      // Robust check for various ways API_KEY might be defined or shimmed
+      const key = process.env.API_KEY;
+      if (key && key !== 'undefined' && key.trim() !== '') {
         onConnected();
         return;
       }
       const aiStudio = (window as any).aistudio;
       if (aiStudio) {
         const hasKey = await aiStudio.hasSelectedApiKey();
-        if (hasKey) onConnected();
+        if (hasKey) {
+          onConnected();
+          return;
+        }
       }
       setChecking(false);
     };
@@ -76,7 +81,7 @@ const ConnectionGate: React.FC<{ onConnected: () => void }> = ({ onConnected }) 
       await aiStudio.openSelectKey();
       onConnected();
     } else {
-      alert("Missing API Key. Please run in AI Studio or set API_KEY env variable.");
+      alert("Missing Gemini API Key. If you are on Vercel, please add API_KEY to your Environment Variables. If running locally, check your .env file.");
     }
   };
 
@@ -98,7 +103,7 @@ const ConnectionGate: React.FC<{ onConnected: () => void }> = ({ onConnected }) 
           ESTABLISH CONNECTION
         </button>
         <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-          Requires a paid API key from Google AI Studio. <br/>
+          Requires a Gemini API key. <br/>
           <a href="https://ai.google.dev/gemini-api/docs/billing" target="_blank" className="text-indigo-600 underline" rel="noopener noreferrer">Billing Documentation</a>
         </p>
       </div>
@@ -161,13 +166,22 @@ const App: React.FC = () => {
         setSummary(dataSummary);
         setIsAnalyzing(true);
         setActiveTab('chat');
+        
+        // Initial deep dive
         const initial = await geminiService.current.getInitialInsights(dataSummary);
         setMessages([{ id: Date.now().toString(), role: 'assistant', content: initial.answer, timestamp: Date.now(), data: initial }]);
       } catch (err: any) {
-        console.error(err);
-        if (err.message?.includes('Requested entity was not found') && (window as any).aistudio) {
-          await (window as any).aistudio.openSelectKey();
-        }
+        console.error("Upload Error:", err);
+        const errorMsg = err.message?.includes('API_KEY') 
+          ? "Connection failed. Please verify your Gemini API Key is active and correctly set in your environment variables."
+          : `Analyst Failure: ${err.message || 'The data structure could not be mapped.'}`;
+        
+        setMessages([{ 
+          id: Date.now().toString(), 
+          role: 'assistant', 
+          content: `### ⚠️ ANALYSIS HALTED\n\n${errorMsg}`, 
+          timestamp: Date.now() 
+        }]);
       } finally {
         setIsAnalyzing(false);
       }
@@ -187,10 +201,13 @@ const App: React.FC = () => {
       const response = await geminiService.current.analyzeDataset(summary, text, history);
       setMessages(prev => [...prev, { id: Date.now().toString(), role: 'assistant', content: response.answer, timestamp: Date.now(), data: response }]);
     } catch (err: any) {
-      console.error(err);
-      if (err.message?.includes('Requested entity was not found') && (window as any).aistudio) {
-        await (window as any).aistudio.openSelectKey();
-      }
+      console.error("Chat Error:", err);
+      setMessages(prev => [...prev, { 
+        id: Date.now().toString(), 
+        role: 'assistant', 
+        content: `### ⚠️ PROCESSING ERROR\n\nI encountered a hurdle: ${err.message || 'Request failed'}. This usually happens due to API limits or network instability.`, 
+        timestamp: Date.now() 
+      }]);
     } finally {
       setIsAnalyzing(false);
     }
@@ -251,7 +268,7 @@ const App: React.FC = () => {
                   <div className="flex-1 overflow-y-auto p-10 space-y-12 pb-40 custom-scrollbar">
                     {messages.map((m) => (
                       <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'} gap-6`}>
-                        <div className={`max-w-[85%] px-10 py-8 rounded-[3rem] shadow-sm border ${m.role === 'user' ? 'bg-slate-900 text-white rounded-tr-none' : 'bg-slate-50 text-slate-800 rounded-tl-none border-slate-100'}`}>
+                        <div className={`max-w-[85%] px-10 py-8 rounded-[3rem] shadow-sm border ${m.role === 'user' ? 'bg-slate-900 text-white rounded-tr-none border-slate-900' : 'bg-slate-50 text-slate-800 rounded-tl-none border-slate-100'}`}>
                           {m.role === 'assistant' ? <MarkdownText content={m.content} /> : <p className="text-sm font-bold">{m.content}</p>}
                         </div>
                         {m.data?.visualizations?.map((viz, i) => (
