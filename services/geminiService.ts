@@ -5,16 +5,13 @@ import { DatasetSummary, AnalysisResponse } from "../types";
 export class GeminiDataService {
   constructor() {}
 
-  private getClient() {
-    return new GoogleGenAI({ apiKey: process.env.API_KEY });
-  }
-
   private async sleep(ms: number) {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
   async analyzeDataset(summary: DatasetSummary, query: string, history: any[] = [], retries = 2): Promise<AnalysisResponse> {
-    const ai = this.getClient();
+    // Create new client right before the call as per API selection guidelines
+    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
     const model = 'gemini-3-pro-preview';
     
     // We send statistical metadata so the AI understands the WHOLE dataset, not just the preview rows.

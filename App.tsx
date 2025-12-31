@@ -1,3 +1,4 @@
+
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 import { DatasetSummary, Message, AnalysisResponse, DashboardItem, ChartConfig, AIInsight } from './types';
@@ -18,6 +19,18 @@ const STORAGE_KEY = 'datvam_dashboard_state';
 interface AppSnapshot {
   dashboardItems: DashboardItem[];
   globalSearch: string;
+}
+
+// Fix: Use the named AIStudio interface and readonly modifier to match the existing environment definition
+interface AIStudio {
+  hasSelectedApiKey: () => Promise<boolean>;
+  openSelectKey: () => Promise<void>;
+}
+
+declare global {
+  interface Window {
+    readonly aistudio: AIStudio;
+  }
 }
 
 const HighlightText: React.FC<{ text: string; search: string }> = ({ text, search }) => {
@@ -52,7 +65,84 @@ const HighlightText: React.FC<{ text: string; search: string }> = ({ text, searc
   );
 };
 
+const ConnectionGate: React.FC<{ onConnected: () => void }> = ({ onConnected }) => {
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    const check = async () => {
+      // If process.env.API_KEY is already present, we are good to go
+      if (process.env.API_KEY) {
+        onConnected();
+        return;
+      }
+      
+      // Otherwise check if a key has been selected in the studio environment
+      if (window.aistudio) {
+        const hasKey = await window.aistudio.hasSelectedApiKey();
+        if (hasKey) {
+          onConnected();
+        }
+      }
+      setChecking(false);
+    };
+    check();
+  }, [onConnected]);
+
+  const handleConnect = async () => {
+    if (window.aistudio) {
+      await window.aistudio.openSelectKey();
+      // Assume success as per instructions to avoid race conditions
+      onConnected();
+    } else {
+      alert("API Key missing. Please set API_KEY in your environment variables or run in an AI Studio environment.");
+    }
+  };
+
+  if (checking) return null;
+
+  return (
+    <div className="fixed inset-0 bg-white z-[200] flex items-center justify-center p-6 overflow-auto">
+      <div className="max-w-xl w-full text-center">
+        <div className="w-24 h-24 bg-slate-900 rounded-[2.5rem] flex items-center justify-center mx-auto mb-10 shadow-2xl">
+          <svg className="w-12 h-12 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M12 2L2 22h20L12 2z" />
+          </svg>
+        </div>
+        <h1 className="text-4xl font-black orbitron-heading mb-6 tracking-tighter">Connection Required</h1>
+        <p className="text-slate-500 mb-10 text-lg font-medium leading-relaxed">
+          Datvam requires a Gemini API connection to perform advanced statistical analysis and generate visualizations. 
+          Connect your account to start analyzing your data.
+        </p>
+        <div className="bg-slate-50 border border-slate-100 rounded-[2rem] p-8 mb-10 text-left">
+          <h4 className="text-[10px] font-black uppercase tracking-widest text-indigo-600 mb-4">Connection Details</h4>
+          <ul className="space-y-3 text-sm text-slate-600 font-medium">
+            <li className="flex gap-3 items-start">
+              <span className="w-5 h-5 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center shrink-0 text-[10px]">✓</span>
+              Runs Gemini 3 Pro for deep analysis
+            </li>
+            <li className="flex gap-3 items-start">
+              <span className="w-5 h-5 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center shrink-0 text-[10px]">✓</span>
+              Secure direct-to-API communication
+            </li>
+          </ul>
+        </div>
+        <button 
+          onClick={handleConnect}
+          className="w-full py-6 bg-slate-900 text-white rounded-[2.5rem] text-xl font-black hover:bg-slate-800 transition-all shadow-xl orbitron-heading mb-6"
+        >
+          CONNECT GEMINI API
+        </button>
+        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
+          Paid API key from GCP project required. <br/>
+          <a href="https://ai.google.dev/gemini-api/docs/billing" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline underline-offset-4">Learn about billing</a>
+        </p>
+      </div>
+    </div>
+  );
+};
+
 const App: React.FC = () => {
+  const [isConnected, setIsConnected] = useState(false);
   const [data, setData] = useState<any[] | null>(null);
   const [summary, setSummary] = useState<DatasetSummary | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -313,12 +403,7 @@ const App: React.FC = () => {
     setDashboardItems(prev => prev.filter(item => item.id !== id));
   };
 
-  const clearDashboard = () => {
-    if (window.confirm("Purge dashboard board?")) {
-      recordState();
-      setDashboardItems([]);
-    }
-  };
+  if (!isConnected) return <ConnectionGate onConnected={() => setIsConnected(true)} />;
 
   return (
     <div className="flex h-screen bg-white text-slate-900 overflow-hidden">
