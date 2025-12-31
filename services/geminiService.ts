@@ -10,42 +10,47 @@ export class GeminiDataService {
   }
 
   async analyzeDataset(summary: DatasetSummary, query: string, history: any[] = [], retries = 2): Promise<AnalysisResponse> {
-    // Create new client right before the call as per API selection guidelines
+    // Re-initialize client to pick up latest API key from ConnectionGate/AI Studio
     const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
     const model = 'gemini-3-pro-preview';
     
-    // We send statistical metadata so the AI understands the WHOLE dataset, not just the preview rows.
     const columnMeta = summary.columns.map(c => {
       let stats = `Type: ${c.type}, Uniques: ${c.uniqueCount}, Nulls: ${c.nullCount}`;
-      if (c.type === 'number') stats += `, Min: ${c.min}, Max: ${c.max}, Mean: ${c.mean?.toFixed(2)}`;
+      if (c.type === 'number') stats += `, Min: ${c.min}, Max: ${c.max}, Mean: ${c.mean?.toFixed(2)}, StdDev: ${c.stdDev?.toFixed(2)}`;
       if (c.topValues) stats += `, Top Values: ${c.topValues.map(v => `${v.value}(${v.count})`).join(', ')}`;
       return `${c.name} [${stats}]`;
     }).join('\n');
 
     const systemInstruction = `
-      You are Datvam, a senior AI Data Scientist.
-      Your task is to answer user questions about their dataset with high precision.
-      
-      DATASET OVERVIEW:
+      You are Datvam Ultra, a world-class Senior Data Analyst and Business Strategist. 
+      Your goal is to totally replace the need for a human analyst by providing deep, statistically rigorous, and commercially actionable insights.
+
+      CONTEXT:
       - Total Rows: ${summary.rowCount}
-      - Columns:
+      - Statistical Profile of Columns:
       ${columnMeta}
       
-      GUIDELINES FOR LARGE DATASETS:
-      1. Use the provided statistics (Means, Top Values, Ranges) to reason about the entire dataset.
-      2. If a user asks for a specific "answer" (e.g. "What is the total sales?"), calculate it mentally based on the Mean and RowCount if exact data isn't in the preview, or inform the user how to find it.
-      3. Your 'answer' field should be a thorough textual explanation of your findings.
-      4. For visualizations: If the data is large, suggest an 'aggregate' (sum, avg, count) in the ChartConfig.
-      5. xAxis and yAxis MUST exist in the column list.
-      
-      RESPONSE FORMAT:
-      You must ALWAYS return valid JSON. Even if you cannot find a chart, return an empty array for visualizations.
+      ANALYST PROTOCOL:
+      1. DEEP REASONING: Analyze correlations, not just counts. Look for anomalies, seasonality, and segment performance.
+      2. STATISTICAL RIGOR: When answering questions, reference specific metrics (means, ranges, distributions).
+      3. VISUALIZATION STRATEGY: Choose the most effective chart for the data type. 
+         - Time-series? Use 'line' or 'area'.
+         - Part-to-whole? Use 'pie'.
+         - Comparisons? Use 'bar'.
+         - Correlations? Use 'scatter'.
+      4. AGGREGATION: For large datasets, always specify an 'aggregate' function (sum, avg, count, min, max) in the ChartConfig to ensure clarity.
+      5. ACTIONABLE STEPS: Every "answer" should end with a "So What?" section explaining the business impact.
+
+      OUTPUT REQUIREMENTS:
+      - ALWAYS return valid JSON.
+      - xAxis and yAxis MUST match the provided column names exactly.
+      - 'answer' should be in Markdown format for better readability.
     `;
 
     const responseSchema = {
       type: Type.OBJECT,
       properties: {
-        answer: { type: Type.STRING, description: "Detailed response to the user's question." },
+        answer: { type: Type.STRING, description: "Professional analysis in Markdown." },
         insights: {
           type: Type.ARRAY,
           items: {
@@ -107,19 +112,18 @@ export class GeminiDataService {
             systemInstruction,
             responseMimeType: "application/json",
             responseSchema,
+            // Use thinking budget for the 3 Pro model to ensure deep analysis
+            thinkingConfig: { thinkingBudget: 16384 }
           }
         });
 
         const text = response.text;
-        if (!text) throw new Error("Empty response from AI engine");
+        if (!text) throw new Error("Null response from Gemini");
         return JSON.parse(text);
       } catch (e: any) {
         lastError = e;
-        const errorMessage = e?.message || String(e);
-        console.warn(`Gemini Request Attempt ${attempt + 1} Failed:`, errorMessage);
-        
-        if ((errorMessage.includes('500') || errorMessage.includes('INTERNAL')) && attempt < retries) {
-          await this.sleep(Math.pow(2, attempt) * 1000);
+        if ((e.message?.includes('429') || e.message?.includes('limit')) && attempt < retries) {
+          await this.sleep(2000 * Math.pow(2, attempt));
           continue;
         }
         throw e;
@@ -129,6 +133,6 @@ export class GeminiDataService {
   }
 
   async getInitialInsights(summary: DatasetSummary): Promise<AnalysisResponse> {
-    return this.analyzeDataset(summary, "Based on the full statistical profile of this dataset, provide a high-level executive summary and identify the top 3 most interesting trends.");
+    return this.analyzeDataset(summary, "Perform an exhaustive analysis of this dataset. Identify the top 5 strategic insights, any significant data quality issues, and the most compelling visual narratives I should focus on.");
   }
 }
